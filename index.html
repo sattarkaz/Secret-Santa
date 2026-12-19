@@ -79,6 +79,7 @@ main{max-width:880px;margin:0 auto;padding:24px 16px 48px;display:grid;gap:22px}
   <section class="card reveal" id="show" hidden>
     <div id="showFrom"></div>
     <div class="to" id="showTo"></div>
+    <p class="note" id="showCode"></p>
     <p class="note">Запомните и нажмите «Скрыть», прежде чем передать телефон.</p>
     <div class="row"><button id="hide">Скрыть</button></div>
   </section>
@@ -95,7 +96,7 @@ main{max-width:880px;margin:0 auto;padding:24px 16px 48px;display:grid;gap:22px}
       <button class="ghost" id="reset">Новый жребий</button>
     </div>
     <div class="row" id="confirmReset" hidden style="justify-content:flex-start">
-      <span>Текущая жеребьёвка пропадёт. Точно?</span>
+      <span>Текущая жеребьёвка пропадёт, и все старые ссылки станут недействительны. Точно?</span>
       <button id="resetYes">Да, заново</button><button class="ghost" id="resetNo">Отмена</button>
     </div>
   </section>
@@ -107,50 +108,52 @@ const BAN=[[0,1],[1,0],[2,3],[3,2]];
 const BASE=location.href.split('#')[0];
 const $=id=>document.getElementById(id);
 const ok=p=>p.every((r,g)=>r!==g&&!BAN.some(([a,b])=>a===g&&b===r));
-function draw(){
-  let p;do{p=[0,1,2,3,4];for(let i=4;i>0;i--){const j=Math.floor(Math.random()*(i+1));[p[i],p[j]]=[p[j],p[i]]}}while(!ok(p));
+function rng(a){return()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+function draw(seed){
+  const R=rng(seed);let p;do{p=[0,1,2,3,4];for(let i=4;i>0;i--){const j=Math.floor(R()*(i+1));[p[i],p[j]]=[p[j],p[i]]}}while(!ok(p));
   return p;
 }
-const enc=(g,r)=>{const s=Math.floor(Math.random()*1296);return 'ss'+s.toString(36).padStart(2,'0')+((g*5+r+s)%1296).toString(36).padStart(2,'0')};
-const dec=t=>{const m=/^ss([0-9a-z]{2})([0-9a-z]{2})$/.exec(t);if(!m)return null;const v=(parseInt(m[2],36)-parseInt(m[1],36)+1296)%1296;const g=Math.floor(v/5),r=v%5;return g<5&&r<5&&g!==r?{g,r}:null};
+const code=seed=>seed.toString(36).toUpperCase().slice(-4);
+const enc=(seed,g)=>'s'+seed.toString(36)+'x'+((g+seed)%5);
+const dec=t=>{const m=/^s([0-9a-z]+)x([0-4])$/.exec(t);if(!m)return null;const seed=parseInt(m[1],36);if(!(seed>0))return null;const g=(+m[2]-seed%5+5)%5;return{g,r:draw(seed)[g],seed}};
 
-let st=null;try{st=JSON.parse(localStorage.getItem('santa5'))}catch(e){}
-const save=()=>{try{localStorage.setItem('santa5',JSON.stringify(st))}catch(e){}};
+let st=null;try{st=JSON.parse(localStorage.getItem('santa6'))}catch(e){}
+if(!st||!(st.seed>0))st=null;
+const save=()=>{try{localStorage.setItem('santa6',JSON.stringify(st))}catch(e){}};
 let cur=-1;
 
 $('rules').innerHTML=N.map(n=>`<span>${n}</span>`).join('');
 
 function render(){
-  const has=st&&Array.isArray(st.p);
+  const has=!!st;
   $('setup').hidden=has;$('play').hidden=!has;$('share').hidden=!has;$('redo').hidden=!has;
   $('ask').hidden=$('show').hidden=true;$('confirmReset').hidden=true;
   if(!has)return;
   $('ppl').innerHTML=N.map((n,i)=>`<button data-i="${i}" class="${st.seen[i]?'done':''}">${n}</button>`).join('');
-  if(!st.t)st.t=N.map((_,g)=>enc(g,st.p[g])),save();
-  $('links').innerHTML=N.map((n,g)=>`<div><b>${n}</b><code>${BASE}#${st.t[g]}</code><button data-c="${g}">Копировать</button></div>`).join('');
+  $('links').innerHTML=N.map((n,g)=>`<div><b>${n}</b><code>${BASE}#${enc(st.seed,g)}</code><button data-c="${g}">Копировать</button></div>`).join('');
   const k=st.seen.filter(Boolean).length;
-  $('status').textContent=`Посмотрели: ${k} из 5`;
+  $('status').textContent=`Жребий ${code(st.seed)} · посмотрели: ${k} из 5`;
 }
-function showFor(g,r){
+function showFor(g,r,seed){
   ['setup','play','share','redo','ask'].forEach(i=>$(i).hidden=true);
   $('show').hidden=false;
   $('showFrom').textContent=`${N[g]}, вы дарите подарок:`;
-  $('showTo').textContent=N[r];
+  $('showTo').textContent=N[r];$('showCode').textContent=`Жребий ${code(seed)}: у всех участников код должен совпадать.`;
 }
 
-$('draw').addEventListener('click',()=>{st={p:draw(),seen:[0,0,0,0,0]};save();render()});
+$('draw').addEventListener('click',()=>{st={seed:1+Math.floor(Math.random()*2147483646),seen:[0,0,0,0,0]};save();render()});
 $('ppl').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;cur=+b.dataset.i;$('play').hidden=true;$('share').hidden=true;$('redo').hidden=true;$('ask').hidden=false;$('askT').textContent=`Это вы, ${N[cur]}?`});
 $('no').addEventListener('click',render);
-$('yes').addEventListener('click',()=>{st.seen[cur]=1;save();showFor(cur,st.p[cur])});
+$('yes').addEventListener('click',()=>{st.seen[cur]=1;save();showFor(cur,draw(st.seed)[cur],st.seed)});
 $('hide').addEventListener('click',()=>{if(location.hash){location.hash='';}render()});
-$('links').addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;const g=+b.dataset.c;try{await navigator.clipboard.writeText(`${N[g]}, твоя ссылка на Тайного Санту: ${BASE}#${st.t[g]}`);b.textContent='Скопировано'}catch(err){b.textContent='Выделите вручную'}setTimeout(()=>b.textContent='Копировать',1800)});
+$('links').addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;const g=+b.dataset.c;try{await navigator.clipboard.writeText(`${N[g]}, твоя ссылка на Тайного Санту: ${BASE}#${enc(st.seed,g)}`);b.textContent='Скопировано'}catch(err){b.textContent='Выделите вручную'}setTimeout(()=>b.textContent='Копировать',1800)});
 $('reset').addEventListener('click',()=>$('confirmReset').hidden=false);
 $('resetNo').addEventListener('click',()=>$('confirmReset').hidden=true);
 $('resetYes').addEventListener('click',()=>{st=null;try{localStorage.removeItem('santa5')}catch(e){}render()});
 
 function route(){
   const d=dec(location.hash.slice(1));
-  if(d){showFor(d.g,d.r);$('hide').hidden=true;document.querySelector('#show .note').textContent='Это ваша личная ссылка. Никому её не показывайте.'}else{$('hide').hidden=false;document.querySelector('#show .note').textContent='Запомните и нажмите «Скрыть», прежде чем передать телефон.';render()}
+  if(d){showFor(d.g,d.r,d.seed);$('hide').hidden=true;document.querySelector('#show .note').textContent='Это ваша личная ссылка. Никому её не показывайте.'}else{$('hide').hidden=false;document.querySelector('#show .note').textContent='Запомните и нажмите «Скрыть», прежде чем передать телефон.';render()}
 }
 addEventListener('hashchange',route);
 route();
